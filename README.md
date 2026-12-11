@@ -1,0 +1,33 @@
+# 로그 스케일 채널 차트 (월봉 + 주봉)
+
+    pip install yfinance matplotlib pandas numpy requests
+    python channel.py 현대제철          # 한글 종목명 (네이버 검색으로 코드 자동 변환)
+    python channel.py 005930            # 한국 종목코드
+    python channel.py BE                # 미국 티커
+    python channel.py 비트코인           # BTC-USD
+    python channel.py 삼성전자 --start 2015-01-01   # 채널 계산 시작일 지정
+    python channel.py 현대제철 --method reg          # 회귀선 기울기 방식
+
+결과: charts/<종목>_<티커>_<날짜>.png
+- 파란 실선: 채널 상단/하단, 노란 점선: 중앙선, 오른쪽 점: 오늘 날짜 기준 값
+- 채널 내 위치: 0% = 하단 터치, 100% = 상단 터치
+- minwidth(기본): 모든 고가·저가를 감싸는 가장 좁은 평행채널 (손으로 긋는 방식과 같음)
+
+## 채널 하단 종목 스크리너
+
+    python screener.py                    # 코스피·코스닥·나스닥 전체에서 하단에 가까운 10개
+    python screener.py --n 5              # 5개
+    python screener.py --per-market 4     # 시장별 4개씩
+    python screener.py --markets KOSPI,KOSDAQ --pos 10
+
+결과: reports/channel_bottom_<날짜>.html (표 + 월봉/주봉 차트), reports/candidates_<날짜>.csv (조건 통과 전체)
+조건: 거래대금 상위 300종목/시장 · 일평균 거래대금 ≥ 50억원 / $30M · 상장 7년+ · 상승채널 ·
+      하단선 2회 이상 지지(1회는 2년 이상 전) · 채널 내 위치 ≤ 15%
+
+## 설치
+
+    pip install -r requirements.txt
+    # 한글 폰트 (리눅스): sudo apt-get install -y fonts-nanum
+
+## 자동 실행
+평일 한국시간 오전 8시 전에 `python screener.py --per-market 4` 를 실행해 리포트를 받는다.
