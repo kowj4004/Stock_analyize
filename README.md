@@ -34,3 +34,11 @@
 
 ## 자동 실행
 평일 한국시간 오전 8시 전에 `python screener.py --per-market 4` 를 실행해 리포트를 받는다.
+
+## 채널 하단 매수 백테스트
+
+    python backtest.py            # → backtest_results/backtest_report.html, backtest_events.csv, backtest_summary.csv
+
+과거 매월 말 시점마다 그때까지(90일 전까지)의 월봉만으로 채널을 긋고, 그 달 종가에 매수했다고 보고
++5/10/20/30/50%, 채널 중앙선·상단 도달률, 익절/손절 승률, 보유 수익률·최대낙폭을 잰다.
+같은 종목들을 아무 때나 샀을 때(기준)와 비교한다. 생존 편향(현재 상위 종목만 대상)에 주의.
