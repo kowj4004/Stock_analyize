@@ -13,6 +13,9 @@
                      한쪽 선이 두 개의 고점(또는 저점)에 닿고, 반대쪽 선이 한 점에 닿는
                      — 사람이 손으로 긋는 채널과 같은 방식.
   - reg            : 종가 로그 회귀선 기울기 + 최고점/최저점에 닿도록 상·하단 평행이동.
+
+채널은 최근 90일을 뺀 과거 봉으로 긋는다. 그래야 최근 가격이 하단을 '이탈'했는지 보인다.
+(--recent 0 으로 주면 오늘까지 전부 포함해 긋는다)
 """
 import argparse
 import datetime as dt
@@ -152,10 +155,24 @@ def fmt_price(v):
     return f"{v:,.4g}"
 
 
-def draw(ax, df, title, method, bar_days):
+RECENT_DAYS = 90   # 채널 계산에서 빼는 최근 기간 (이 기간의 가격이 채널을 이탈했는지 본다)
+
+
+def fit(df, method="minwidth", recent_days=RECENT_DAYS):
+    """최근 recent_days 를 뺀 과거 봉으로 채널 계산. 반환: t0, slope, b_lo, b_up, hist(과거 봉)"""
+    cut = pd.Timestamp(dt.date.today()) - pd.Timedelta(days=recent_days)
+    hist = df[df.index < cut] if recent_days else df
+    if len(hist) < 10:
+        hist = df
     t0 = df.index[0]
+    x = (hist.index - t0).days.values.astype(float)
+    slope, b_lo, b_up = channel(x, hist.High.values, hist.Low.values, hist.Close.values, method)
+    return t0, slope, b_lo, b_up, hist
+
+
+def draw(ax, df, title, method, bar_days, recent_days=RECENT_DAYS):
+    t0, slope, b_lo, b_up, hist = fit(df, method, recent_days)
     x = (df.index - t0).days.values.astype(float)
-    slope, b_lo, b_up = channel(x, df.High.values, df.Low.values, df.Close.values, method)
 
     today = pd.Timestamp(dt.date.today())
     x_today = float((today - t0).days)
@@ -190,6 +207,8 @@ def draw(ax, df, title, method, bar_days):
     pos = (np.log10(last) - np.log10(lo_t)) / (np.log10(up_t) - np.log10(lo_t)) * 100
     yearly = (10 ** (slope * 365.25) - 1) * 100
 
+    if len(hist) < len(df):   # 채널 계산에서 뺀 최근 구간 표시
+        ax.axvspan(df.index[len(hist)], today, color="#ffffff", alpha=0.04, zorder=1)
     ax.axhline(last, color=UP, lw=0.6, ls=":", zorder=1)
     ax.axvline(today, color="#555", lw=0.6, ls=":", zorder=1)
     for v, c in [(up_t, CH_LINE), (lo_t, CH_LINE), (mid_t, MID)]:
@@ -217,7 +236,9 @@ def draw(ax, df, title, method, bar_days):
             f"채널 상단 {fmt_price(up_t)} ({(up_t/last-1)*100:+.1f}%)   "
             f"중앙 {fmt_price(mid_t)} ({(mid_t/last-1)*100:+.1f}%)   "
             f"하단 {fmt_price(lo_t)} ({(lo_t/last-1)*100:+.1f}%)\n"
-            f"채널 내 위치 {pos:.0f}%  (0%=하단, 100%=상단)   채널 기울기 연 {yearly:+.1f}%")
+            f"채널 내 위치 {pos:.0f}%  (0%=하단, 100%=상단)   채널 기울기 연 {yearly:+.1f}%"
+            + (f"\n▼ 하단 이탈 {(last/lo_t-1)*100:.1f}%" if last < lo_t else "")
+            + (f"\n(채널은 최근 {recent_days}일을 뺀 과거 봉으로 계산, 밝은 구간)" if len(hist) < len(df) else ""))
     ax.text(0.01, 0.98, info, transform=ax.transAxes, va="top", ha="left", color=TXT,
             fontsize=9, zorder=7,
             bbox=dict(facecolor=BG, edgecolor=GRID, alpha=0.85, boxstyle="round,pad=0.4"))
@@ -229,6 +250,8 @@ def main():
     ap.add_argument("query", help="종목명/티커 (예: 현대제철, 005930, BE, BTC-USD)")
     ap.add_argument("--start", help="채널 계산 시작일 (예: 2015-01-01). 기본: 전체 기간")
     ap.add_argument("--method", default="minwidth", choices=["minwidth", "reg"])
+    ap.add_argument("--recent", type=int, default=RECENT_DAYS,
+                    help="채널 계산에서 뺄 최근 일수 (기본 90, 0이면 전부 포함)")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts"))
     a = ap.parse_args()
 
@@ -243,8 +266,8 @@ def main():
     fig, axes = plt.subplots(2, 1, figsize=(16, 15), facecolor=BG)
     fig.suptitle(f"{name} ({ticker})  ·  로그 스케일 채널  ·  기준일 {today}",
                  color=TXT, fontsize=15, y=0.995)
-    rm = draw(axes[0], m, "월봉 (1M)", a.method, 30)
-    rw = draw(axes[1], w, "주봉 (1W)", a.method, 7) if not w.empty else None
+    rm = draw(axes[0], m, "월봉 (1M)", a.method, 30, a.recent)
+    rw = draw(axes[1], w, "주봉 (1W)", a.method, 7, a.recent) if not w.empty else None
     fig.tight_layout(rect=(0, 0, 1, 0.985))
 
     os.makedirs(a.out, exist_ok=True)
