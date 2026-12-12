@@ -49,3 +49,11 @@
 
 A. 하단선 지정가 매수 / B. 이탈 후 회복 매수 / 기준: 아무 때나 매수 를 손절 2~10% × 익절 5~30% 조합으로 비교.
 일봉 기준, 같은 날 손절·익절이 둘 다면 손절, 왕복 비용 0.25%, 데이터 오류일이 낀 거래 제외.
+
+## 상단·하단 터치 횟수별 분석
+
+    python compare_rules.py --monthly m.pkl --daily d.pkl   # 규칙 4가지 비교 → backtest_results/rule_compare.html
+    python touch_matrix.py  --monthly m.pkl --daily d.pkl   # 하단 × 상단 터치 횟수 표 → backtest_results/touch_matrix.html
+
+터치 = 채널선에서 채널폭 3% 이내로 닿은 월봉, 6개월 이상 떨어진 터치만 별개로 센다.
+각 칸마다 하단선 지정가 매수 vs 같은 칸 아무 때나 매수의 차이, t값, 2014년 이전/2015년 이후 재현, 가짜 주가 대비 빈도.

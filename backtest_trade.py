@@ -165,9 +165,12 @@ def run(cands, mdata, ddata, rule=None):
         A, B, base = entries(ddf, line)
         badcs = bad_days(ddf, meta[tk]["market"] in ("KOSPI", "KOSDAQ"))
         nbad["days"] += int(badcs[-1])
+        by_month = {(r["date"].year, r["date"].month): r for r in rows}
         for name, ent, sds in (("A", A, True), ("B", B, False), ("base", base, False)):
             for r in simulate(ddf, ent, sds, badcs):
-                r.update(ticker=tk, name=meta[tk]["name"], market=meta[tk]["market"])
+                mrow = by_month.get((r["date"].year, r["date"].month), {})
+                r.update(ticker=tk, name=meta[tk]["name"], market=meta[tk]["market"],
+                         lo_ep=mrow.get("lo_ep"), up_ep=mrow.get("up_ep"))   # 진입 시점 채널의 터치 횟수
                 trades[name].append(r)
         if (k + 1) % 150 == 0:
             print(f"  {k + 1}/{len(mdata)} 종목, A {len(trades['A'])} · B {len(trades['B'])} · 기준 {len(trades['base'])}")
