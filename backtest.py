@@ -68,6 +68,17 @@ def _slope(hu, hl):
     return float(m[int(np.argmin(w)), 0])
 
 
+EPISODE_GAP = 6   # 이 개월 수 이상 떨어진 터치만 별개의 지지/저항으로 센다
+
+
+def episodes(mask, gap=EPISODE_GAP):
+    """터치한 봉들을 '별개의 터치' 횟수로 (연달아 닿은 달들은 1번)"""
+    idx = np.flatnonzero(mask)
+    if idx.size == 0:
+        return 0
+    return int(1 + (np.diff(idx) >= gap).sum())
+
+
 def signals(df):
     """월별 신호 테이블: 각 달 t 의 종가가 (그 시점 기준) 채널 하단 대비 몇 % 인지"""
     df = df[["Open", "High", "Low", "Close"]].dropna()
@@ -100,8 +111,10 @@ def signals(df):
         touch = (yl[:k] - (b_lo + m * x[:k])) <= width * TOUCH_TOL
         if touch.sum() < 2 or not touch[: max(k - OLD_MONTHS, 0)].any():
             continue
+        up_touch = ((b_up + m * x[:k]) - yh[:k]) <= width * TOUCH_TOL
         lo_t = 10 ** (b_lo + m * x_end[t])
         rows.append(dict(t=t, date=df.index[t], close=close[t], lower=lo_t,
+                         lo_ep=episodes(touch), up_ep=episodes(up_touch),
                          mid=10 ** ((b_lo + b_up) / 2 + m * x_end[t]),
                          upper=10 ** (b_up + m * x_end[t]),
                          below=(close[t] / lo_t - 1) * 100,

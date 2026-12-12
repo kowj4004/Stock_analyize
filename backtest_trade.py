@@ -144,7 +144,8 @@ def simulate(ddf, ent, same_day_stop, badcs=None):
     return out
 
 
-def run(cands, mdata, ddata):
+def run(cands, mdata, ddata, rule=None):
+    """rule: 채널 신뢰도 조건 함수 (row → bool). None 이면 기존 조건만."""
     meta = {c["yahoo"]: c for c in cands}
     trades = {"A": [], "B": [], "base": []}
     nbad = {"days": 0}
@@ -156,6 +157,8 @@ def run(cands, mdata, ddata):
         if not s:
             continue
         mdf, _, rows = s
+        if rule is not None:
+            rows = [r for r in rows if rule(r)]
         if not rows:
             continue
         line = daily_line(mdf, rows, ddf)
