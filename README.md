@@ -57,3 +57,11 @@ A. 하단선 지정가 매수 / B. 이탈 후 회복 매수 / 기준: 아무 때
 
 터치 = 채널선에서 채널폭 3% 이내로 닿은 월봉, 6개월 이상 떨어진 터치만 별개로 센다.
 각 칸마다 하단선 지정가 매수 vs 같은 칸 아무 때나 매수의 차이, t값, 2014년 이전/2015년 이후 재현, 가짜 주가 대비 빈도.
+
+## 전 종목 백테스트
+
+    python bulk_backtest.py --data /home/user/bulk_data   # 약 20분, 중간에 끊겨도 이어서 실행
+    python bulk_backtest.py --data /home/user/bulk_data --report
+
+코스피·코스닥·나스닥 거의 전 종목(ETF/ETN/스팩 제외, 약 6,100종목)을 100종목씩 받아 backtest_trade 와 같은 방식으로 시뮬레이션.
+→ backtest_results/bulk_report.html, bulk_summary.csv (시장·시가총액·거래대금·터치 횟수·손절/익절 조합별)
