@@ -65,3 +65,10 @@ A. 하단선 지정가 매수 / B. 이탈 후 회복 매수 / 기준: 아무 때
 
 코스피·코스닥·나스닥 거의 전 종목(ETF/ETN/스팩 제외, 약 6,100종목)을 100종목씩 받아 backtest_trade 와 같은 방식으로 시뮬레이션.
 → backtest_results/bulk_report.html, bulk_summary.csv (시장·시가총액·거래대금·터치 횟수·손절/익절 조합별)
+
+### 대조 실험 (가짜 선)
+
+    python bulk_backtest.py --data /home/user/bulk_data --shifts 0.8,0.9,1.0,1.1,1.2
+
+채널 하단선을 위아래로 옮긴 가짜 선에서도 같은 지정가 매수를 해서, 효과가 채널선 고유의 것인지
+'하락한 날 지정가 매수(눌림목)' 효과인지 가린다. → backtest_results/shift_report.html, shift_summary.csv

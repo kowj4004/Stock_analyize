@@ -120,6 +120,71 @@ def compact(recs, strat):
     return rows
 
 
+def run_chunk_shift(items, path, shifts):
+    """대조 실험: 하단선을 위아래로 옮긴 가짜 선들로 같은 시뮬레이션 (데이터는 한 번만 받음)"""
+    tick = [c["yahoo"] for c in items]
+    m = download(tick, "1mo")
+    time.sleep(2)
+    d = download(list(m), "1d")
+    dd = {t: df[["Open", "High", "Low", "Close"]] for t, df in d.items()}
+    mm = {t: df for t, df in m.items() if t in dd}
+    rows = []
+    for sh in shifts:
+        trades = tr.run(items, mm, dd, line_mult=sh) if mm else {"A": [], "B": [], "base": []}
+        for s in ("A", "base"):
+            for r in compact(trades[s], s):
+                r["shift"] = sh
+                rows.append(r)
+    pickle.dump(dict(trades=pd.DataFrame(rows), n_monthly=len(m), n_daily=len(d)), open(path, "wb"))
+    return len(m), len(d), len(rows)
+
+
+def shift_report(data_dir, out_dir):
+    df = pd.concat([pickle.load(open(f, "rb"))["trades"] for f in sorted(glob.glob(os.path.join(data_dir, "shift_*.pkl")))],
+                   ignore_index=True)
+    df["date"] = pd.to_datetime(df.date)
+    cols = ["거래수", "종목수", "익절률", "A평균", "기준평균", "차이", "t값", "2014이전", "2015이후"]
+    sec = ""
+    out = []
+    for key in ("3_10", "2_10", "5_10", "3_20"):
+        for mk in ("전체", "NASDAQ", "KOSDAQ", "KOSPI"):
+            rows = []
+            for sh in sorted(df["shift"].unique()):
+                d = df[df["shift"] == sh]
+                if mk != "전체":
+                    d = d[d.market == mk]
+                r = agg(d, key)
+                if r:
+                    lab = "진짜 하단선" if sh == 1 else f"가짜 선 (하단선 {(sh - 1) * 100:+.0f}%)"
+                    rows.append({"선": lab, **r})
+                    out.append(dict(조합=key, 시장=mk, 선=lab, **r))
+            S, T = key.split("_")
+            sec += f"<h2>{mk} · 손절 −{S}% / 익절 +{T}%</h2>" + table(rows, "선", cols)
+    today = dt.date.today().isoformat()
+    css = """body{background:#0b0b0e;color:#d1d4dc;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;margin:0 auto;padding:16px;max-width:1200px;line-height:1.55}
+h1{font-size:24px} h2{font-size:17px;margin-top:30px;border-top:1px solid #222;padding-top:16px}
+.tw{overflow-x:auto} table{border-collapse:collapse;font-size:13px;margin:6px 0}
+th,td{padding:6px 9px;border-bottom:1px solid #1c2030;text-align:right;white-space:nowrap} th{color:#8a8fa3;font-weight:normal}
+td.l{text-align:left} .note{color:#8a8fa3;font-size:13px} .box{background:#11162a;border:1px solid #1f2742;border-radius:8px;padding:12px 16px;margin:12px 0}"""
+    html = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>가짜 선 대조 실험 {today}</title><style>{css}</style></head><body>
+<h1>대조 실험: 진짜 채널 하단선 vs 옮긴 가짜 선</h1>
+<div class="box">질문: 하단선 매수의 효과가 <b>채널선 덕분</b>인가, 아니면 <b>하락한 날 장중 지정가로 산 것 자체(눌림목 매수)</b> 효과인가?<br>
+방법: 채널 하단선을 위아래로 옮긴 가짜 선에서도 똑같이 지정가 매수 → 손절/익절 (전 종목, 일봉, 왕복 비용 {tr.COST}%).
+기준(아무 때나 매수)은 같은 종목·같은 시기. <b>진짜 하단선의 '차이'가 가짜 선들보다 뚜렷하게 크면</b> 채널선에 고유한 의미가 있다는 증거,
+비슷하면 눌림목 지정가 매수 효과입니다.</div>
+{sec}
+<p class="note">과거 결과가 미래를 보장하지 않으며 투자 권유가 아닙니다.</p></body></html>"""
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "shift_report.html"), "w", encoding="utf-8") as f:
+        f.write(html)
+    o = pd.DataFrame(out)
+    o.round(3).to_csv(os.path.join(out_dir, "shift_summary.csv"), index=False, encoding="utf-8-sig")
+    pd.set_option("display.width", 250)
+    print(o[o.조합 == "3_10"][["시장", "선", "거래수", "차이", "t값", "2014이전", "2015이후"]].round(2).to_string(index=False))
+    print("리포트:", os.path.join(out_dir, "shift_report.html"))
+
+
 def run_chunk(items, path):
     tick = [c["yahoo"] for c in items]
     m = download(tick, "1mo")
@@ -313,12 +378,33 @@ def main():
     ap.add_argument("--data", default="/home/user/bulk_data")
     ap.add_argument("--out", default=os.path.join(HERE, "backtest_results"))
     ap.add_argument("--report", action="store_true", help="저장된 결과로 리포트만 만들기")
+    ap.add_argument("--shifts", help="대조 실험: 하단선 배수 목록 (예: 0.8,0.9,1.0,1.1,1.2)")
     a = ap.parse_args()
     os.makedirs(a.data, exist_ok=True)
     up = os.path.join(a.data, "universe.json")
     if not os.path.exists(up):
         json.dump(full_universe(), open(up, "w"), ensure_ascii=False)
     uni = json.load(open(up))
+    if a.shifts:
+        shifts = [float(x) for x in a.shifts.split(",")]
+        n = (len(uni) + CHUNK - 1) // CHUNK
+        t0 = time.time()
+        if not a.report:
+            for i in range(n):
+                path = os.path.join(a.data, f"shift_{i:03d}.pkl")
+                if os.path.exists(path):
+                    continue
+                items = uni[i * CHUNK:(i + 1) * CHUNK]
+                try:
+                    nm, nd, nt = run_chunk_shift(items, path, shifts)
+                except Exception as e:
+                    print(f"[{i + 1}/{n}] 실패: {e}", flush=True)
+                    time.sleep(30)
+                    continue
+                print(f"[{i + 1}/{n}] 월봉 {nm} 일봉 {nd} 거래 {nt:,} · 경과 {(time.time() - t0) / 60:.1f}분", flush=True)
+                time.sleep(2)
+        shift_report(a.data, a.out)
+        return
     if not a.report:
         n = (len(uni) + CHUNK - 1) // CHUNK
         t0 = time.time()
