@@ -5,6 +5,11 @@ on:
     - cron: "40 22 * * 0-4"   # 한국시간 평일(월~금) 07:40
   workflow_dispatch:           # Actions 탭에서 수동 실행
 
+permissions:
+  contents: write
+
+concurrency: paper-log
+
 jobs:
   report:
     runs-on: ubuntu-latest
@@ -26,3 +31,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python telegram_send.py
+      - name: 가상매매 기록 (추천 종목 저장)
+        run: |
+          python paper_trade.py log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add paper/picks_log.csv
+          git diff --cached --quiet || (git commit -q -m "가상매매 추천 기록 $(date +%F)" && git pull -q --rebase && git push -q)

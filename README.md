@@ -82,3 +82,10 @@ A. 하단선 지정가 매수 / B. 이탈 후 회복 매수 / 기준: 아무 때
   터치 횟수·점수·지정가/손절가/익절가 표시. '살짝 이탈'은 이탈 후 매수가 효과 없어 1점(관망).
 - `telegram_send.py` + `.github/workflows/daily_telegram.yml`: 평일 07:40(한국시간) GitHub Actions 가 리포트를 만들어 텔레그램 방에 전송.
   저장소 Settings → Secrets and variables → Actions 에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` 를 넣어야 동작.
+
+## 가상매매 (페이퍼 트레이딩) 주간 보고
+
+- 매일 아침 리포트의 '하단 근접' 추천 종목을 `paper/picks_log.csv` 에 자동 기록 (`paper_trade.py log`).
+- 매주 토요일 09:07(한국시간) `paper_trade.py report` 가 기록된 추천 전부를 일봉으로 가상 매매해 텔레그램으로 보고하고
+  `paper/trades.csv`, `paper/weekly_<날짜>.txt` 로 저장.
+- 규칙: 추천일부터 5거래일 하단선 지정가 매수 → −3% 손절 / +10% 익절, 같은 날 둘 다면 손절, 비용 0.25%, 최대 250거래일.
