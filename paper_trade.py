@@ -196,6 +196,7 @@ def main():
         t = run_all()
         t.to_csv(os.path.join(PAPER, "trades.csv"), index=False, encoding="utf-8-sig")
         text = summarize(t, today)
+    os.makedirs(PAPER, exist_ok=True)
     with open(os.path.join(PAPER, f"weekly_{today}.txt"), "w", encoding="utf-8") as f:
         f.write(text)
     print(text)
