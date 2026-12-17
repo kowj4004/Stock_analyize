@@ -236,6 +236,13 @@ def main():
             print(f"  차트 실패 {p['yahoo']}: {e}")
             png, rw = None, None
         p["wpos"] = rw["pos"] if rw else np.nan
+        p["chart"] = ""
+        if png:   # 텔레그램 전송용 차트 파일
+            cdir = os.path.join(a.out, f"charts_{today}")
+            os.makedirs(cdir, exist_ok=True)
+            p["chart"] = os.path.join(cdir, f"{i:02d}_{p['yahoo']}.png")
+            with open(p["chart"], "wb") as f:
+                f.write(png)
         cards.append((i, p, png))
         print(f"#{i:2d} [{p['status']}] {p['market']:6s} {p['name'][:14]:14s} {p['yahoo']:10s} "
               f"현재 {ch.fmt_price(p['last']):>10s}  하단 {ch.fmt_price(p['lower']):>10s} "
@@ -243,6 +250,8 @@ def main():
               f"기울기 연{p['yearly']:+.0f}%  터치 {p['lo_ep']}/{p['up_ep']}  점수 {p['score']}  거래대금 {fmt_value(p['avg_value'], p['market'])}")
 
     # CSV (조건 통과 전체)
+    pd.DataFrame([p for _, p, _ in cards]).to_csv(os.path.join(a.out, f"picks_{today}.csv"), index=False,
+                                                encoding="utf-8-sig")
     pd.DataFrame(hits).to_csv(os.path.join(a.out, f"candidates_{today}.csv"), index=False,
                               encoding="utf-8-sig")
 
