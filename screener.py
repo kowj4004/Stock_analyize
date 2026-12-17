@@ -22,6 +22,7 @@ import argparse
 import base64
 import datetime as dt
 import io
+import json
 import os
 import sys
 
@@ -32,6 +33,28 @@ import yfinance as yf
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import channel as ch  # noqa: E402
+
+SCORES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "score_table.json")
+
+
+def episodes(mask, gap=6):
+    """터치한 봉들을 '별개의 터치' 횟수로 (6개월 이상 떨어진 것만 따로 셈, backtest.py 와 같음)"""
+    idx = np.flatnonzero(mask)
+    return 0 if idx.size == 0 else int(1 + (np.diff(idx) >= gap).sum())
+
+
+def idea_score(market, lo_ep, up_ep):
+    """백테스트 점수표(score_table.json)에서 시장 × 하단 터치 × 상단 터치 칸의 1~10점"""
+    try:
+        tbl = json.load(open(SCORES_PATH))
+    except Exception:
+        return None, None
+    if lo_ep < 2:          # 하단 지지가 사실상 1번뿐인 채널은 백테스트 대상 밖
+        return 1, None
+    lo = "2" if lo_ep <= 2 else "3" if lo_ep == 3 else "4+"
+    up = "0-1" if up_ep <= 1 else "2+"
+    c = tbl.get(f"{market}|{lo}|{up}")
+    return (c["score"], c["edge"]) if c else (1, None)
 
 UA = {"User-Agent": "Mozilla/5.0"}
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,6 +106,8 @@ def evaluate(df, min_years, touch_tol=0.03, old_months=24):
     old = touch[: max(len(hist) - old_months, 0)]
     if not old.any() or touch.sum() < 2:      # 과거 지지 + 최소 2번 이상 지지된 하단선
         return None
+    up_touch = ((b_up + slope * xh) - np.log10(hist.High.values)) <= width * touch_tol
+    lo_ep, up_ep = episodes(touch), episodes(up_touch)
     x_today = float((pd.Timestamp(dt.date.today()) - t0).days)
     lo_t = 10 ** (b_lo + slope * x_today)
     up_t = 10 ** (b_up + slope * x_today)
@@ -92,7 +117,7 @@ def evaluate(df, min_years, touch_tol=0.03, old_months=24):
     return dict(last=last, lower=lo_t, upper=up_t, pos=pos, to_lower=(lo_t / last - 1) * 100,
                 below=(last / lo_t - 1) * 100, to_upper=(up_t / last - 1) * 100,
                 yearly=(10 ** (slope * 365.25) - 1) * 100,
-                touches=int(touch.sum()), avg_value=tv, since=df.index[0].year)
+                touches=int(touch.sum()), lo_ep=lo_ep, up_ep=up_ep, avg_value=tv, since=df.index[0].year)
 
 
 def batch_monthly(tickers, chunk=100):
@@ -150,6 +175,8 @@ def main():
     ap.add_argument("--min-usd", type=float, default=30, help="미국 일평균 거래대금 하한 (백만달러)")
     ap.add_argument("--per-market", type=int, default=0,
                     help="시장별로 몇 개씩 뽑을지 (0이면 전체에서 --n 개)")
+    ap.add_argument("--min-score", type=int, default=0,
+                    help="하단 근접 그룹에서 백테스트 점수(1~10)가 이 이상인 종목만")
     ap.add_argument("--out", default=os.path.join(HERE, "reports"))
     a = ap.parse_args()
 
@@ -173,8 +200,11 @@ def main():
         kr = c["market"] in ("KOSPI", "KOSDAQ")
         if not (r["avg_value"] >= (a.min_krw * 1e8 if kr else a.min_usd * 1e6)):
             continue
+        r["score"], r["edge"] = idea_score(c["market"], r["lo_ep"], r["up_ep"])
         rows.append({**c, **r})
-    near = sorted([r for r in rows if 0 <= r["pos"] <= a.pos], key=lambda r: r["pos"])
+    # 하단 근접: 백테스트 점수 --min-score 이상만, 점수 높은 순 → 하단에 가까운 순
+    near = sorted([r for r in rows if 0 <= r["pos"] <= a.pos and (r["score"] or 0) >= a.min_score],
+                  key=lambda r: (-(r["score"] or 0), r["pos"]))
     brk = sorted([r for r in rows if r["pos"] < 0 and r["below"] >= -a.break_pct],
                  key=lambda r: -r["below"])
     for r in near:
@@ -210,7 +240,7 @@ def main():
         print(f"#{i:2d} [{p['status']}] {p['market']:6s} {p['name'][:14]:14s} {p['yahoo']:10s} "
               f"현재 {ch.fmt_price(p['last']):>10s}  하단 {ch.fmt_price(p['lower']):>10s} "
               f"(현재가는 하단 대비 {p['below']:+.1f}%)  월봉위치 {p['pos']:5.1f}%  주봉위치 {p['wpos']:5.1f}%  "
-              f"기울기 연{p['yearly']:+.0f}%  거래대금 {fmt_value(p['avg_value'], p['market'])}")
+              f"기울기 연{p['yearly']:+.0f}%  터치 {p['lo_ep']}/{p['up_ep']}  점수 {p['score']}  거래대금 {fmt_value(p['avg_value'], p['market'])}")
 
     # CSV (조건 통과 전체)
     pd.DataFrame(hits).to_csv(os.path.join(a.out, f"candidates_{today}.csv"), index=False,
@@ -222,15 +252,17 @@ def main():
                 f"<td>{ch.fmt_price(p['last'])}</td><td>{ch.fmt_price(p['lower'])}</td>"
                 f"<td style='color:{col}'><b>{p['below']:+.1f}%</b></td>"
                 f"<td>{p['pos']:.1f}%</td><td>{p['wpos']:.1f}%</td>"
-                f"<td>{p['yearly']:+.0f}%</td><td>{p['touches']}</td><td>{fmt_value(p['avg_value'], p['market'])}</td></tr>")
+                f"<td>{p['yearly']:+.0f}%</td><td>{p['lo_ep']} / {p['up_ep']}</td>"
+                f"<td>{ch.fmt_price(p['lower'])} / {ch.fmt_price(p['lower'] * 0.97)} / {ch.fmt_price(p['lower'] * 1.10)}</td>"
+                f"<td><b>{p['score'] if p['status'] == '하단 근접' else 1}</b></td><td>{fmt_value(p['avg_value'], p['market'])}</td></tr>")
 
     head = ("<tr><th>#</th><th>시장</th><th>종목</th><th>현재가</th><th>채널 하단</th><th>하단 대비</th>"
-            "<th>월봉 위치</th><th>주봉 위치</th><th>채널 기울기(연)</th><th>하단 지지 수</th><th>일평균 거래대금</th></tr>")
+            "<th>월봉 위치</th><th>주봉 위치</th><th>채널 기울기(연)</th><th>터치 하단/상단</th><th>지정가/손절/익절</th><th>점수(1~10)</th><th>일평균 거래대금</th></tr>")
     sec_brk = [(i, p) for i, p, _ in cards if p["status"] == "살짝 이탈"]
     sec_near = [(i, p) for i, p, _ in cards if p["status"] == "하단 근접"]
 
     def table(title, desc, items, total):
-        body = "".join(row(i, p) for i, p in items) or "<tr><td colspan=11 style='text-align:center'>해당 종목 없음</td></tr>"
+        body = "".join(row(i, p) for i, p in items) or "<tr><td colspan=13 style='text-align:center'>해당 종목 없음</td></tr>"
         return (f"<h2>{title} <small>({len(items)}개 / 조건 통과 {total}종목)</small></h2>"
                 f"<p class='note'>{desc}</p><div class='tw'><table>{head}{body}</table></div>")
 
@@ -255,6 +287,11 @@ img{{width:100%;border-radius:6px}} .note{{color:#8a8fa3;font-size:13px;line-hei
 {table("▼ 살짝 이탈", f"현재가가 채널 하단선 아래로 {a.break_pct:.0f}% 이내 내려간 종목. 하단선 회복 여부를 지켜볼 후보.", sec_brk, len(brk))}
 {table("● 하단 근접", f"현재가가 채널 하단 위, 채널 내 위치 {a.pos:.0f}% 이하인 종목.", sec_near, len(near))}
 {imgs}
+<p class="note"><b>점수(1~10)</b>: 전 종목 백테스트(6,161종목, 1980년대~2025)에서 같은 시장·같은 터치 횟수
+(하단 2/3/4+번 × 상단 0~1/2+번, 6개월 이상 떨어진 터치만 셈)인 채널에서 '하단선 지정가 매수 → −3% 손절 / +10% 익절'이
+'아무 때나 매수'보다 거래당 얼마나 나았는지를, 표본이 적으면 깎아서 매긴 점수. 1점 = 효과 없음, 10점 = 거래당 약 +1%p 이상 우위.
+'살짝 이탈' 종목은 이탈 후 매수 전략이 백테스트에서 효과가 없어 1점으로 표시(하단선 위로 회복하면 다시 '하단 근접'에서 점수 부여).<br>
+지정가 = 오늘 채널 하단선, 손절 = 그 −3%, 익절 = 그 +10%.</p>
 <p class="note">기계적으로 그은 채널에 따른 참고 자료이며 투자 권유가 아닙니다. 이탈이 커지면 채널이 깨진 것일 수 있습니다.</p>
 </body></html>"""
     path = os.path.join(a.out, f"channel_bottom_{today}.html")

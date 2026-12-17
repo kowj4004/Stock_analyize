@@ -72,3 +72,13 @@ A. 하단선 지정가 매수 / B. 이탈 후 회복 매수 / 기준: 아무 때
 
 채널 하단선을 위아래로 옮긴 가짜 선에서도 같은 지정가 매수를 해서, 효과가 채널선 고유의 것인지
 '하락한 날 지정가 매수(눌림목)' 효과인지 가린다. → backtest_results/shift_report.html, shift_summary.csv
+
+## 매수 아이디어 점수 (1~10) · 텔레그램 자동 전송
+
+- `score_table.py`: 전 종목 백테스트 거래를 **시장 × 하단 터치(2/3/4+) × 상단 터치(0~1/2+)** 로 나눠
+  '하단선 지정가 매수, −3% 손절/+10% 익절'이 '아무 때나 매수'보다 나은 정도를 1~10점으로 매겨 `score_table.json` 에 저장.
+  (표본이 적으면 깎음: 점수 = (차이 − 표준오차)를 0%p→1점, +0.9%p→10점으로 환산) 코스피는 전부 1점이라 리포트에서 제외.
+- `screener.py --markets KOSDAQ,NASDAQ --universe 500 --per-market 4 --min-score 5`: 점수 5점 이상 '하단 근접' 종목만,
+  터치 횟수·점수·지정가/손절가/익절가 표시. '살짝 이탈'은 이탈 후 매수가 효과 없어 1점(관망).
+- `telegram_send.py` + `.github/workflows/daily_telegram.yml`: 평일 07:40(한국시간) GitHub Actions 가 리포트를 만들어 텔레그램 방에 전송.
+  저장소 Settings → Secrets and variables → Actions 에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` 를 넣어야 동작.
