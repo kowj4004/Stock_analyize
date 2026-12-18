@@ -2,8 +2,11 @@ name: 채널 하단 리포트 → 텔레그램
 
 on:
   schedule:
-    - cron: "40 22 * * 0-4"   # 한국시간 평일(월~금) 07:40
-  workflow_dispatch:           # Actions 탭에서 수동 실행
+    # GitHub 예약 실행은 늦거나 빠지는 날이 있어서 세 번 걸어두고, 오늘 이미 보냈으면 건너뛴다
+    - cron: "40 22 * * 0-4"   # 한국시간 평일 07:40
+    - cron: "17 23 * * 0-4"   # 08:17 (예비)
+    - cron: "3 0 * * 1-5"     # 09:03 (예비)
+  workflow_dispatch:           # Actions 탭에서 수동 실행 (항상 보냄)
 
 permissions:
   contents: write
@@ -18,23 +21,36 @@ jobs:
       TZ: Asia/Seoul
     steps:
       - uses: actions/checkout@v4
+      - name: 오늘 이미 보냈는지 확인
+        id: guard
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(cat paper/last_sent.txt 2>/dev/null)" = "$(date +%F)" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "오늘 이미 보냄 → 건너뜀"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip != 'true'
         with:
           python-version: "3.11"
-      - run: sudo apt-get install -y -q fonts-nanum && fc-cache -f
-      - run: pip install -q -r requirements.txt
+      - if: steps.guard.outputs.skip != 'true'
+        run: sudo apt-get install -y -q fonts-nanum && fc-cache -f
+      - if: steps.guard.outputs.skip != 'true'
+        run: pip install -q -r requirements.txt
       - name: 스크리너
+        if: steps.guard.outputs.skip != 'true'
         run: python screener.py --markets KOSDAQ,NASDAQ --universe 500 --per-market 4 --min-score 5 || python screener.py --markets KOSDAQ,NASDAQ --universe 500 --per-market 4 --min-score 5
         continue-on-error: true
       - name: 텔레그램 전송
+        if: steps.guard.outputs.skip != 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python telegram_send.py
       - name: 가상매매 기록 (추천 종목 저장)
+        if: steps.guard.outputs.skip != 'true'
         run: |
           python paper_trade.py log
+          mkdir -p paper && date +%F > paper/last_sent.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add paper/picks_log.csv
+          git add paper/
           git diff --cached --quiet || (git commit -q -m "가상매매 추천 기록 $(date +%F)" && git pull -q --rebase && git push -q)
