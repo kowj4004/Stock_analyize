@@ -8,6 +8,11 @@ on:
     - cron: "3 22 * * 0-4"    # 07:03 (예비)
     - cron: "47 22 * * 0-4"   # 07:47 (예비)
   workflow_dispatch:           # Actions 탭에서 수동 실행 (항상 보냄)
+    inputs:
+      full:
+        description: "전체 리포트로 보내기 (끄면 평일엔 변경분만)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -45,6 +50,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
         run: python telegram_send.py
       - name: 가상매매 기록 (추천 종목 저장)
         if: steps.guard.outputs.skip != 'true'

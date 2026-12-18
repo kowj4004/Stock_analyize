@@ -80,7 +80,7 @@ A. 하단선 지정가 매수 / B. 이탈 후 회복 매수 / 기준: 아무 때
   (표본이 적으면 깎음: 점수 = (차이 − 표준오차)를 0%p→1점, +0.9%p→10점으로 환산) 코스피는 전부 1점이라 리포트에서 제외.
 - `screener.py --markets KOSDAQ,NASDAQ --universe 500 --per-market 4 --min-score 5`: 점수 5점 이상 '하단 근접' 종목만,
   터치 횟수·점수·지정가/손절가/익절가 표시. '살짝 이탈'은 이탈 후 매수가 효과 없어 1점(관망).
-- `telegram_send.py` + `.github/workflows/daily_telegram.yml`: 평일 06:20(한국시간, 늦으면 07:03·07:47 예비) GitHub Actions 가 리포트를 만들어 텔레그램 방에 전송.
+- `telegram_send.py` + `.github/workflows/daily_telegram.yml`: 월요일엔 전체 리포트+차트, 화~금엔 어제 대비 바뀐 종목(새로 들어옴/빠짐, 하단선 2% 이내)만 보냄. 평일 06:20(한국시간, 늦으면 07:03·07:47 예비) GitHub Actions 가 리포트를 만들어 텔레그램 방에 전송.
   저장소 Settings → Secrets and variables → Actions 에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` 를 넣어야 동작.
 
 ## 가상매매 (페이퍼 트레이딩) 주간 보고
