@@ -180,8 +180,9 @@ def send(text):
         print("(텔레그램 설정 없음 → 출력만)")
         return
     for i in range(0, len(text), 3900):
-        requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      data=dict(chat_id=chat, text=text[i:i + 3900]), timeout=30).raise_for_status()
+        for c in [c.strip() for c in chat.split(",") if c.strip()]:   # 여러 방이면 쉼표로 구분
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                          data=dict(chat_id=c, text=text[i:i + 3900]), timeout=30).raise_for_status()
 
 
 def main():
