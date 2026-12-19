@@ -2,7 +2,7 @@
 """
 리포트 추천 종목 가상 매매 (페이퍼 트레이딩)
 
-    python paper_trade.py log            # 오늘 reports/picks_<오늘>.csv 의 '하단 근접' 종목을 paper/picks_log.csv 에 기록
+    python paper_trade.py log            # 오늘 reports/candidates_<오늘>.csv 의 '하단 근접' 종목을 paper/picks_log.csv 에 기록
     python paper_trade.py report         # 기록된 추천 전부를 일봉으로 가상 매매 → paper/trades.csv, 주간 보고 (텔레그램)
 
 규칙 (백테스트와 같음):
@@ -34,7 +34,8 @@ def price(v, market):
 
 # ---------- 기록 ----------
 def log_today(today):
-    path = os.path.join(HERE, "reports", f"picks_{today}.csv")
+    # 텔레그램에 나간 '하단 근접' 추천 전부 (시장별 상위 몇 개만이 아니라 조건 통과 전체)
+    path = os.path.join(HERE, "reports", f"candidates_{today}.csv")
     if not os.path.exists(path):
         print("오늘 추천 파일 없음:", path)
         return
