@@ -212,6 +212,18 @@ def main():
     for r in brk:
         r["status"] = "살짝 이탈"
     hits = brk + near
+    # 가상매매 데이터 축적용: 점수와 상관없이 하단 근접 전부 + 살짝 이탈 전부
+    allr = []
+    for r in rows:
+        if 0 <= r["pos"] <= a.pos:
+            grp = "추천" if (r["score"] or 0) >= a.min_score else "저점수"
+        elif r["pos"] < 0 and r["below"] >= -a.break_pct:
+            grp = "이탈"
+        else:
+            continue
+        allr.append({**r, "group": grp})
+    os.makedirs(a.out, exist_ok=True)
+    pd.DataFrame(allr).to_csv(os.path.join(a.out, f"all_{today}.csv"), index=False, encoding="utf-8-sig")
     print(f"상승채널 유효 {len(rows)}종목 → 살짝 이탈(하단 아래 {a.break_pct:.0f}% 이내) {len(brk)}종목, "
           f"하단 근접(위치 ≤ {a.pos:.0f}%) {len(near)}종목")
 

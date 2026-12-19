@@ -2,7 +2,7 @@
 """
 리포트 추천 종목 가상 매매 (페이퍼 트레이딩)
 
-    python paper_trade.py log            # 오늘 reports/candidates_<오늘>.csv 의 '하단 근접' 종목을 paper/picks_log.csv 에 기록
+    python paper_trade.py log            # 오늘 reports/all_<오늘>.csv (추천·저점수·이탈 전부)를 paper/picks_log.csv 에 기록
     python paper_trade.py report         # 기록된 추천 전부를 일봉으로 가상 매매 → paper/trades.csv, 주간 보고 (텔레그램)
 
 규칙 (백테스트와 같음):
@@ -34,18 +34,19 @@ def price(v, market):
 
 # ---------- 기록 ----------
 def log_today(today):
-    # 텔레그램에 나간 '하단 근접' 추천 전부 (시장별 상위 몇 개만이 아니라 조건 통과 전체)
-    path = os.path.join(HERE, "reports", f"candidates_{today}.csv")
+    # 데이터 축적용: 추천(5점+) · 저점수 하단 근접 · 살짝 이탈 전부 (group 으로 구분)
+    path = os.path.join(HERE, "reports", f"all_{today}.csv")
     if not os.path.exists(path):
         print("오늘 추천 파일 없음:", path)
         return
     p = pd.read_csv(path)
-    p = p[p.status == "하단 근접"]
-    new = pd.DataFrame(dict(date=today, market=p.market, yahoo=p.yahoo, name=p["name"], score=p.score,
+    new = pd.DataFrame(dict(date=today, group=p.group, market=p.market, yahoo=p.yahoo, name=p["name"], score=p.score,
                             lo_ep=p.lo_ep, up_ep=p.up_ep, limit=p.lower.round(4), last=p["last"]))
     os.makedirs(PAPER, exist_ok=True)
     if os.path.exists(LOG):
         old = pd.read_csv(LOG, dtype={"date": str})
+        if "group" not in old:
+            old["group"] = "추천"
         new = pd.concat([old, new]).drop_duplicates(["date", "yahoo"], keep="first")
     new.to_csv(LOG, index=False, encoding="utf-8-sig")
     print(f"기록 {len(p)}종목 → 누적 {len(new)}건")
@@ -138,39 +139,53 @@ def run_all():
 
 
 # ---------- 보고 ----------
+GROUPS = (("추천", "추천 (하단 근접 5점+)"), ("저점수", "하단 근접 4점 이하"), ("이탈", "살짝 이탈"))
+
+
+def stat_line(c):
+    if not len(c):
+        return "청산 0건"
+    w = (c.reason == "익절").sum()
+    return (f"청산 {len(c)}건 · 익절 {w}/손절 {(c.reason == '손절').sum()} · 승률 {w / len(c) * 100:.0f}% · "
+            f"거래당 평균 {c.ret.mean():+.2f}%")
+
+
 def summarize(t, today):
     wk = pd.Timestamp(today) - pd.Timedelta(days=7)
-    closed = t[t.status == "청산"]
-    hold = t[t.status == "보유"]
-    L = [f"📊 채널 하단 가상매매 주간 보고 · {today}", "",
-         "규칙: 추천일부터 5거래일 하단선 지정가 매수 → −3% 손절 / +10% 익절 (비용 0.25% 차감)", ""]
+    if "group" not in t:
+        t["group"] = "추천"
+    t["group"] = t.group.fillna("추천")
+    closed, hold = t[t.status == "청산"], t[t.status == "보유"]
+    rec_c, rec_h = closed[closed.group == "추천"], hold[hold.group == "추천"]
     new = t[pd.to_datetime(t.date) > wk]
-    L.append(f"■ 이번 주 추천 {len(new)}건 · 체결 {int(new.status.isin(['보유', '청산']).sum())}건")
-    wc = closed[pd.to_datetime(closed.exit_date) > wk]
-    L.append(f"■ 이번 주 청산 {len(wc)}건")
+    L = [f"📊 채널 하단 가상매매 주간 보고 · {today}", "",
+         "규칙: 추천일부터 5거래일 하단선 지정가 매수 → −3% 손절 / +10% 익절 (비용 0.25% 차감)",
+         "데이터 축적을 위해 텔레그램 추천(5점+) 외에 4점 이하·살짝 이탈 종목도 같은 규칙으로 기록합니다.", ""]
+    cnt = " · ".join(f"{g} {int((new.group == g).sum())}" for g, _ in GROUPS)
+    L.append(f"■ 이번 주 기록 {len(new)}건 ({cnt}) · 체결 {int(new.status.isin(['보유', '청산']).sum())}건")
+    wc = rec_c[pd.to_datetime(rec_c.exit_date) > wk]
+    L.append(f"■ 이번 주 청산 (추천) {len(wc)}건")
     for r in wc.itertuples():
         L.append(f"  {r.reason} {r.ret:+.1f}% {r.name} ({r.market}) {price(r.entry, r.market)}→{price(r.exit, r.market)}")
-    L.append(f"■ 보유 중 {len(hold)}건")
-    for r in hold.sort_values("ret").itertuples():
+    L.append(f"■ 보유 중 (추천) {len(rec_h)}건")
+    for r in rec_h.sort_values("ret").itertuples():
         L.append(f"  {r.ret:+.1f}% {r.name} ({r.market}) 매수 {price(r.entry, r.market)} · 현재 {price(r.now, r.market)}")
     L += ["", "■ 누적 (시작 이후)"]
-    if len(closed):
-        w = (closed.reason == "익절").sum()
-        L.append(f"  청산 {len(closed)}건 · 익절 {w} / 손절 {(closed.reason == '손절').sum()} · 승률 {w / len(closed) * 100:.0f}%")
-        L.append(f"  거래당 평균 {closed.ret.mean():+.2f}% · 합계 {closed.ret.sum():+.1f}%"
-                 f" (매번 100만원씩 샀다면 {closed.ret.sum() * 1e4:+,.0f}원)")
+    for g, nm in GROUPS:
+        c, h = closed[closed.group == g], hold[hold.group == g]
+        L.append(f"  {nm}: {stat_line(c)} · 보유 {len(h)}건")
+    if len(rec_c):
+        L.append(f"  추천 합계 {rec_c.ret.sum():+.1f}% (매번 100만원씩 샀다면 {rec_c.ret.sum() * 1e4:+,.0f}원)")
         for m in ("NASDAQ", "KOSDAQ"):
-            c = closed[closed.market == m]
+            c = rec_c[rec_c.market == m]
             if len(c):
-                L.append(f"  {m}: {len(c)}건 평균 {c.ret.mean():+.2f}%")
-        hi = closed[closed.score >= 8]
-        if 0 < len(hi) < len(closed):
-            L.append(f"  8점 이상: {len(hi)}건 평균 {hi.ret.mean():+.2f}% / 7점 이하: "
-                     f"{len(closed) - len(hi)}건 평균 {closed[closed.score < 8].ret.mean():+.2f}%")
-    else:
-        L.append("  아직 청산된 거래 없음")
-    if len(hold):
-        L.append(f"  보유 평가손익 합계 {hold.ret.sum():+.1f}%")
+                L.append(f"  추천·{m}: {stat_line(c)}")
+        hi = rec_c[rec_c.score >= 8]
+        if 0 < len(hi) < len(rec_c):
+            L.append(f"  추천 8점 이상: {len(hi)}건 평균 {hi.ret.mean():+.2f}% / 5~7점: "
+                     f"{len(rec_c) - len(hi)}건 평균 {rec_c[rec_c.score < 8].ret.mean():+.2f}%")
+    if len(rec_h):
+        L.append(f"  추천 보유 평가손익 합계 {rec_h.ret.sum():+.1f}%")
     L += ["", "백테스트상 기대치는 거래당 +0.3~1%p 수준(아무 때나 매수 대비)이라 몇 주로는 판단이 어렵습니다. 투자 권유가 아닙니다."]
     return "\n".join(L)
 
